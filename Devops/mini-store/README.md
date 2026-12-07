@@ -39,27 +39,30 @@ The app has **no Dockerfiles and no compose file**. That's your job. Work throug
 - [ ] `.dockerignore` in both folders (`node_modules`, `dist`, `.env`).
 - [ ] Record the image sizes: a naive single-stage build vs your final build. These numbers go on your resume.
 
-### Stage 2: Compose, networking, volumes
-- [ ] `docker-compose.yml` with three services: `db` (postgres), `backend`, `frontend`.
-- [ ] Put them on a custom network. The backend should reach Postgres with `DB_HOST=db`, the service name.
-- [ ] A **named volume** for Postgres data (`/var/lib/postgresql/data`).
-- [ ] A **bind mount** of `db/init.sql` into `/docker-entrypoint-initdb.d/` so the tables and seed data are created on first start.
-- [ ] Only the frontend publishes a port to your machine. The DB and backend stay internal.
-- [ ] Secrets come from a `.env` file, not hard-coded in the compose file.
+### Stage 2: Run it with plain `docker` commands (networking + volumes)
+- [ ] Create a custom network: `docker network create store-net`.
+- [ ] Create a **named volume** for the database: `docker volume create store-db-data`.
+- [ ] Run Postgres (`--name db`) on `store-net`, with the named volume at `/var/lib/postgresql/data` and a **bind mount** of `db/init.sql` into `/docker-entrypoint-initdb.d/` so the tables and seed data are created on first start.
+- [ ] Run the backend (`--name backend`) on `store-net` with `DB_HOST=db`. Containers on the same custom network find each other by container name.
+- [ ] Run the frontend (`--name frontend`) on `store-net` and publish it with `-p 8080:80`. Only the frontend gets a `-p`. The DB and backend stay internal.
+- [ ] Pass secrets with `--env-file .env`, not typed into the command.
+- [ ] Open http://localhost:8080 and place an order.
 
 ### Stage 3: Make it production-like
-- [ ] Healthchecks: `pg_isready` for the DB, `/api/health` for the backend.
-- [ ] `depends_on` with `condition: service_healthy`. Without it, the backend may start before Postgres is ready and crash. Try it without first and see what happens.
-- [ ] `restart: unless-stopped` policies.
-- [ ] Prove persistence: place an order, run `docker compose down`, then `up` again, and the order is still there. Then run `down -v` and explain why it's gone.
-- [ ] Check graceful shutdown: `docker compose stop backend` should log `SIGTERM received` and stop quickly, not after a 10-second wait.
+- [ ] Start order: start the backend **before** Postgres is ready and watch it fail (`docker logs backend`). Then start them in the right order and explain why.
+- [ ] Healthchecks with `docker run` flags: `--health-cmd "pg_isready -U store"` for the DB. Check the status with `docker ps` and `docker inspect`.
+- [ ] Restart policy: `--restart unless-stopped`.
+- [ ] Prove persistence: place an order, `docker rm -f db`, run a new `db` container with the same volume, and the order is still there. Then `docker volume rm store-db-data` and explain why it's gone.
+- [ ] Check graceful shutdown: `docker stop backend` should log `SIGTERM received` and stop quickly, not after a 10-second wait.
+- [ ] Put all your `docker network`, `docker volume` and `docker run` commands into one script, `run.sh`, plus a `stop.sh` that removes the containers.
 
 ### Stage 4: Document it
 - [ ] Architecture diagram (draw.io or Excalidraw) in this README.
-- [ ] "Run it in one command" section: `cp .env.example .env && docker compose up -d --build`.
+- [ ] "How to run" section: `cp .env.example .env && ./run.sh`.
 - [ ] A table of image sizes before and after.
 
 ### Later stages (same repo)
+- Docker Compose: replace `run.sh` with one `docker-compose.yml`. Once you've done Stage 2 by hand, Compose is the same settings written in a file.
 - CI/CD: GitHub Actions to build, test and push images to Docker Hub / ECR.
 - Infrastructure: Terraform for the AWS resources, then deploy.
 - Kubernetes manifests and Prometheus/Grafana monitoring.
